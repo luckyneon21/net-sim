@@ -1,143 +1,170 @@
-// ===== Идентификаторы =====
-export type DeviceId = string;
-export type SessionId = string;
-export type Tick = number;
-export type VlanId = number;
+// packages/contracts/src/index.ts
+// net-sim Desktop v3 — общие контракты между client-ui (sub-A) и orchestrator (sub-B)
+// Транспорт: Electron IPC или localhost WebSocket (решает app-electron).
+// Правила: без DOM/Node-зависимостей, только чистые типы. Меняет только chief.
 
-// ===== Снапшот (что рисует клиент) =====
-export type DeviceKind = "host" | "switch" | "router";
+// ---------- Базовые идентификаторы ----------
 
-export interface SnapshotDevice {
-  id: DeviceId;
-  kind: DeviceKind;
-  label: string;
-  x: number;
-  y: number;
-  ips: string[];
-  vlan?: VlanId | null;
-  services?: ("dns" | "dhcp" | "http" | "https" | "smtp" | "sql")[];
-  // L3 — router-specific
-  routes?: SnapshotRoute[];
-  dhcp_pools?: DhcpPool[];
-  nat?: NatConfig;
-  acl?: AclRule[];
-  ospf?: OspfConfig;
-}
+export type NodeId = string;
+export type LinkId = string;
+export type TemplateId = string;
+export type CaptureId = string;
 
-export interface SnapshotRoute {
-  dest: string;      // CIDR, e.g. "10.0.10.0/24"
-  via: string;       // "direct" or next-hop IP
-  iface: string;     // egress interface, e.g. "eth0"
-  metric?: number;   // for RIP/OSPF
-}
+// ---------- Узлы и шаблоны ----------
 
-export interface DhcpPool {
-  vlan: VlanId;
-  range: [string, string];  // [start, end]
-  gateway: string;
-  dns: string;
-  lease_time?: number;      // seconds, default 3600
-}
+export type NodeType = "router" | "switch" | "host" | "firewall" | "attacker" | "victim";
 
-export interface NatConfig {
-  type: "snat" | "dnat" | "pat";
-  inside_ifaces: string[];
-  outside_iface: string;
-  pool: string[];           // IP range for SNAT/PAT
-  mappings?: DnatMapping[]; // for DNAT
-}
+export type VmState = "stopped" | "starting" | "running" | "paused" | "stopping" | "crashed";
 
-export interface DnatMapping {
-  external_ip: string;
-  external_port: number;
-  internal_ip: string;
-  internal_port: number;
-  proto: "tcp" | "udp";
-}
+export type ImageSource = "bundled" | "author" | "imported";
 
-export interface AclRule {
-  action: "allow" | "deny";
-  src: string;       // CIDR or "any"
-  dst: string;       // CIDR or "any"
-  proto: "tcp" | "udp" | "icmp" | "any";
-  sport?: number;
-  dport?: number;
-  log?: boolean;
-}
-
-export interface OspfConfig {
-  area: number;
-  router_id: string; // e.g. "1.1.1.1"
-  neighbors?: DeviceId[];
-}
-
-export interface SnapshotLink {
-  a: DeviceId;
-  b: DeviceId;
-  bandwidthKbps: number;
-  up: boolean;
-  vlan_tag?: "trunk" | "access" | VlanId | null;
-}
-
-export interface SnapshotPacket {
-  id: number;
-  src: DeviceId;
-  dst: DeviceId;
-  l3: "ipv4" | "icmp" | "arp" | "dns" | "tcp" | "udp";
-  ttl: number;
-  progress: number; // 0..1 по линку
-  payload?: string; // hex preview для Wireshark-lite
-  flags?: string[]; // e.g. ["SYN"], ["ACK"]
-}
-
-export interface Snapshot {
-  sessionId: SessionId;
-  tick: Tick;
-  devices: SnapshotDevice[];
-  links: SnapshotLink[];
-  packets: SnapshotPacket[];
-}
-
-// ===== Действия (что шлёт клиент) =====
-export type Action =
-  | { type: "device.add"; device: Omit<SnapshotDevice, "ips"> & { ip?: string } }
-  | { type: "device.remove"; id: DeviceId }
-  | { type: "link.set"; a: DeviceId; b: DeviceId; up: boolean }
-  | { type: "ping"; src: DeviceId; dst: DeviceId }
-  | { type: "dns_query"; src: DeviceId; name: string; server: DeviceId }
-  | { type: "http_get"; src: DeviceId; dst: DeviceId; port: number; path?: string }
-  | { type: "wait"; ticks: number }
-  | { type: "load_topology"; preset: TopologyPreset }
-  | { type: "reset" };
-
-// ===== Topology Preset (JSON scenario file) =====
-export interface TopologyPreset {
+export interface NodeTemplate {
+  id: TemplateId;
   name: string;
-  level: number;
+  type: NodeType;
+  image: string;                  // имя файла в images/, qcow2/raw
+  source: ImageSource;
+  license: string;
+  ramMb: number;
+  cpus: number;
+  maxInterfaces: number;
+  console: { kind: "serial"; port: number | "auto" };
+  defaultCreds?: { user: string; pass: string };
+  notes?: string;
+}
+
+export interface NodeInstance {
+  id: NodeId;
+  templateId: TemplateId;
+  label: string;
+  x: number;                      // позиция на canvas
+  y: number;
+  state: VmState;
+  uptimeSec: number;
+}
+
+// ---------- Линки и топология ----------
+
+export interface LinkEnd {
+  nodeId: NodeId;
+  iface: number;                  // индекс интерфейса внутри VM
+}
+
+export interface Link {
+  id: LinkId;
+  a: LinkEnd;
+  b: LinkEnd;
+  up: boolean;
+  captureActive: boolean;
+}
+
+export interface Topology {
+  name: string;
+  nodes: NodeInstance[];
+  links: Link[];
+}
+
+// ---------- IPC: renderer -> orchestrator ----------
+
+export type OrchestratorRequest =
+  | { type: "vm.create"; templateId: TemplateId; label: string; x: number; y: number }
+  | { type: "vm.delete"; nodeId: NodeId }
+  | { type: "vm.start"; nodeId: NodeId }
+  | { type: "vm.stop"; nodeId: NodeId }
+  | { type: "vm.pause"; nodeId: NodeId }
+  | { type: "vm.resume"; nodeId: NodeId }
+  | { type: "link.add"; a: LinkEnd; b: LinkEnd }
+  | { type: "link.remove"; linkId: LinkId }
+  | { type: "link.setUp"; linkId: LinkId; up: boolean }
+  | { type: "capture.start"; linkId: LinkId }
+  | { type: "capture.stop"; captureId: CaptureId }
+  | { type: "console.input"; nodeId: NodeId; data: string }
+  | { type: "diagnostic.run"; nodeId: NodeId; check: DiagnosticCheck; targetNodeId?: NodeId }
+  | { type: "attack.run"; attackId: string; attackerNodeId: NodeId; targetNodeId: NodeId }
+  | { type: "topology.save"; name: string }
+  | { type: "topology.load"; name: string }
+  | { type: "image.import"; filePath: string };
+
+export interface OrchestratorResponse<T = unknown> {
+  ok: boolean;
+  error?: string;
+  data?: T;
+}
+
+// ---------- IPC: orchestrator -> renderer (события) ----------
+
+export type OrchestratorEvent =
+  | { type: "vm.status"; nodeId: NodeId; state: VmState; uptimeSec: number }
+  | { type: "console.data"; nodeId: NodeId; data: string }        // utf8 chunk консоли
+  | { type: "topology.event"; kind: "vm.booted" | "vm.crashed" | "link.changed"; payload: unknown }
+  | { type: "capture.ready"; captureId: CaptureId; path: string } // путь к .pcap
+  | { type: "diagnostic.result"; nodeId: NodeId; result: DiagnosticResult }
+  | { type: "attack.progress"; attackId: string; stage: string; detail: string };
+
+// ---------- AI-tutor / диагностика ----------
+
+export type DiagnosticCheck =
+  | "connectivity"      // доступность цели
+  | "interfaces"        // интерфейсы подняты и адреса верны
+  | "routes"            // таблица маршрутизации
+  | "attack-success"    // атака достигла цели (для лаб атак)
+  | "defense-active";   // защита активна (атака больше не проходит)
+
+export interface DiagnosticStep {
+  name: string;
+  passed: boolean;
+  detail: string;
+  consoleOutput?: string;         // реальный вывод команды из консоли VM
+}
+
+export interface DiagnosticResult {
+  passed: boolean;
+  summary: string;
+  steps: DiagnosticStep[];
+  hint?: string;
+}
+
+// ---------- Библиотека атак ----------
+
+export type AttackId =
+  | "arp-spoof"
+  | "mac-flood"
+  | "dhcp-starvation"
+  | "syn-flood"
+  | "dns-spoof"
+  | "mitm"
+  | "vlan-hopping"
+  | "brute-force";
+
+export interface AttackPreset {
+  id: AttackId;
+  name: string;
   description: string;
-  devices: SnapshotDevice[];
-  links: SnapshotLink[];
-  scenarios?: Scenario[];
+  minAttackers: number;           // сколько attacker-нод нужно
+  estimatedSec: number;           // оценка длительности
+}
+
+// ---------- Сценарии и учебный трек ----------
+
+export interface ScenarioChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
 }
 
 export interface Scenario {
   name: string;
   description: string;
-  actions: Action[];
-  expected?: string[];
+  topology: Topology;
+  startupConfigs?: Record<NodeId, string[]>;  // команды, вводимые в консоль после boot
+  checklist: ScenarioChecklistItem[];
 }
 
-// ===== Сообщения WebSocket =====
-export type ClientMessage =
-  | { t: "join"; sessionId: SessionId }
-  | { t: "action"; seq: number; action: Action }
-  | { t: "hb" }; // heartbeat 5 с
-
-export type ServerMessage =
-  | { t: "welcome"; sessionId: SessionId }
-  | { t: "ack"; seq: number }
-  | { t: "snapshot"; snapshot: Snapshot }
-  | { t: "pong" }
-  | { t: "error"; code: string; message: string }
-  | { t: "scenario"; name: string; description: string }
-  | { t: "topology_loaded"; preset: TopologyPreset };
+export interface CurriculumLesson {
+  id: string;
+  level: 1 | 2 | 3 | 4 | 5;
+  title: string;
+  theoryFile: string;             // markdown в curriculum/
+  scenario?: string;              // имя сценария для лабы
+  quiz?: Array<{ q: string; a: string[]; correct: number }>;
+}
