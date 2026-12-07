@@ -1,0 +1,15 @@
+{
+  "id": "kali-attacker",
+  "name": "Kali Attacker (light)",
+  "type": "attacker",
+  "image": "kali-light.qcow2",
+  "source": "bundled",
+  "license": "GPL (open, bundled)",
+  "ramMb": 2048,
+  "cpus": 2,
+  "maxInterfaces": 4,
+  "console": { "kind": "serial", "port": "auto" },
+  "defaultCreds": { "user": "kali", "pass": "kali" },
+  "notes": "Internet/NAT egress DISABLED by default (sandbox isolation)",
+  "build": "scripts/build-images.sh kali"
+}

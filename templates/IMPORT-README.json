@@ -1,0 +1,3 @@
+{
+  "comment": "User-imported images (not bundled): place qcow2/raw into images/, then use Import Wizard. Templates for import: windows-victim, cisco-ios, juniper-vsrx. These require user's own licensed images."
+}

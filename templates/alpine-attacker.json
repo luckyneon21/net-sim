@@ -1,0 +1,16 @@
+{
+  "id": "alpine-attacker",
+  "name": "Alpine Attacker (lightweight)",
+  "type": "attacker",
+  "image": "alpine-attack.qcow2",
+  "source": "bundled",
+  "license": "GPL-2.0 (open, bundled)",
+  "ramMb": 512,
+  "cpus": 1,
+  "maxInterfaces": 4,
+  "console": { "kind": "serial", "port": "auto" },
+  "defaultCreds": { "user": "root", "pass": "attack" },
+  "tools": ["nmap", "hping3", "scapy", "arping", "ettercap", "hydra"],
+  "notes": "Internet/NAT egress DISABLED by default (sandbox isolation)",
+  "build": "scripts/build-images.sh attacker"
+}

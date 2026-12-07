@@ -1,0 +1,14 @@
+{
+  "id": "vyos-router",
+  "name": "VyOS Router",
+  "type": "router",
+  "image": "vyos-rolling.qcow2",
+  "source": "bundled",
+  "license": "LGPL-2.1 (rolling, bundled)",
+  "ramMb": 1024,
+  "cpus": 1,
+  "maxInterfaces": 8,
+  "console": { "kind": "serial", "port": "auto" },
+  "defaultCreds": { "user": "vyos", "pass": "vyos" },
+  "build": "scripts/build-images.sh vyos"
+}

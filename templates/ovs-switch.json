@@ -1,0 +1,14 @@
+{
+  "id": "ovs-switch",
+  "name": "Open vSwitch (Alpine)",
+  "type": "switch",
+  "image": "ovs-alpine.qcow2",
+  "source": "bundled",
+  "license": "Apache-2.0 (open, bundled)",
+  "ramMb": 256,
+  "cpus": 1,
+  "maxInterfaces": 12,
+  "console": { "kind": "serial", "port": "auto" },
+  "defaultCreds": { "user": "root", "pass": "ovs" },
+  "build": "scripts/build-images.sh ovs"
+}
