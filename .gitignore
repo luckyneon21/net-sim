@@ -2,3 +2,15 @@ node_modules/
 dist/
 .env
 *.log
+
+# VM images and captures — never in git (licenses + size)
+images/
+*.qcow2
+*.raw
+*.iso
+*.pcap
+*.7z
+
+# Electron build output
+out/
+release/
