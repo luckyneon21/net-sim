@@ -1,0 +1,177 @@
+[
+  {
+    "id": "l1-01",
+    "level": 1,
+    "title": "IP-адресация и маски подсети",
+    "theoryFile": "level-1/01-ip-addressing.md",
+    "scenario": "basic-lan",
+    "quiz": [
+      { "q": "Что означает запись 10.0.0.10/24?", "a": ["IP 10.0.0.10, маска 255.255.255.0", "IP 10.0.0.10, маска 255.0.0.0", "IP 10.0.0.10, 24 хоста в сети"], "correct": 0 },
+      { "q": "Сколько адресов хостов доступно в сети 10.0.0.0/24?", "a": ["254", "256", "24"], "correct": 0 },
+      { "q": "Какие два адреса в подсети 10.0.0.0/24 нельзя назначить хосту?", "a": ["10.0.0.0 и 10.0.0.255", "10.0.0.1 и 10.0.0.254", "любые можно"], "correct": 0 },
+      { "q": "Какой командой назначить адрес 10.0.0.10/24 на интерфейс eth0 в Linux?", "a": ["ip addr add 10.0.0.10/24 dev eth0", "ifconfig eth0 10.0.0.10/24 up", "ip route add 10.0.0.10 dev eth0"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l1-02",
+    "level": 1,
+    "title": "ARP и ICMP: как хосты находят друг друга",
+    "theoryFile": "level-1/02-arp-icmp.md",
+    "scenario": "basic-lan",
+    "quiz": [
+      { "q": "Зачем нужен протокол ARP?", "a": ["Сопоставить IP-адрес с MAC-адресом в локальной сети", "Назначить IP-адрес хосту", "Проверить доступность шлюза"], "correct": 0 },
+      { "q": "Какая команда показывает ARP-кэш в современном Linux?", "a": ["ip neigh show", "arp -a", "show arp"], "correct": 0 },
+      { "q": "Что происходит ПЕРЕД первым ICMP echo при ping нового хоста в той же подсети?", "a": ["ARP request/reply", "DNS-запрос", "TCP handshake"], "correct": 0 },
+      { "q": "Почему ARP важен для темы атак?", "a": ["ARP не имеет аутентификации — любой хост может ответить за чужой IP", "ARP шифрует трафик", "ARP работает только через маршрутизатор"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l2-01",
+    "level": 2,
+    "title": "Свитчинг и VLAN",
+    "theoryFile": "level-2/01-switching-vlan.md",
+    "quiz": [
+      { "q": "Что делает свитч с кадром, если MAC назначения есть в CAM-таблице?", "a": ["Отправляет только в порт, где сидит этот MAC", "Флудит на все порты", "Отбрасывает кадр"], "correct": 0 },
+      { "q": "Что произойдёт, если CAM-таблица свитча переполнится?", "a": ["Свитч начнёт флудить трафик — это основа атаки MAC flooding", "Свитч отключится", "Ничего, таблица не ограничена"], "correct": 0 },
+      { "q": "Что делает тег 802.1Q на trunk-порту?", "a": ["Маркирует кадр номером VLAN", "Шифрует кадр", "Меняет MAC-адрес"], "correct": 0 },
+      { "q": "Почему VLAN — это мера сегментации и безопасности?", "a": ["Изолирует broadcast-домены и затрудняет прослушивание чужого трафика", "Ускоряет сеть", "Заменяет файрвол"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l2-02",
+    "level": 2,
+    "title": "Маршрутизация: статические маршруты на FRRouting",
+    "theoryFile": "level-2/02-routing-basics.md",
+    "scenario": "frr-static-routing",
+    "quiz": [
+      { "q": "Когда хост отправляет пакет в чужую подсеть, куда он его передаёт?", "a": ["На default gateway", "Напрямую получателю через ARP", "На свитч, который сам разберётся"], "correct": 0 },
+      { "q": "Какая команда в vtysh показывает таблицу маршрутизации?", "a": ["show ip route", "show interfaces", "display routing"], "correct": 0 },
+      { "q": "Что означает буква C напротив маршрута в show ip route?", "a": ["Connected — сеть подключена напрямую к интерфейсу", "Calculated — вычислен OSPF", "Cached — закэширован"], "correct": 0 },
+      { "q": "В лабе frr-static-routing хост h1 пингует h2. Какой шаг обязателен на h1?", "a": ["ip route add default via 10.1.0.1", "ip addr flush eth0", "запустить vtysh"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l2-03",
+    "level": 2,
+    "title": "DHCP и DNS: автоматическая адресация и имена",
+    "theoryFile": "level-2/03-dhcp-dns.md",
+    "quiz": [
+      { "q": "Какие 4 сообщения образуют handshake DHCP?", "a": ["Discover, Offer, Request, ACK", "SYN, SYN-ACK, ACK, FIN", "Query, Response, Retry, Confirm"], "correct": 0 },
+      { "q": "В чём суть атаки DHCP starvation?", "a": ["Исчерпать пул адресов фейковыми Discover — легитимные хосты не получат IP", "Подменить DNS-сервер", "Переполнить CAM-таблицу"], "correct": 0 },
+      { "q": "Что возвращает DNS-ответ типа A?", "a": ["IPv4-адрес домена", "MAC-адрес домена", "MX-запись почты"], "correct": 0 },
+      { "q": "Почему DNS spoofing возможен?", "a": ["DNS по UDP без подтверждения источника — поддельный ответ может прийти первым", "DNS-серверы всегда скомпрометированы", "DNS использует ARP"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l3-01",
+    "level": 3,
+    "title": "Атака: ARP Spoofing",
+    "theoryFile": "level-3/01-arp-spoofing.md",
+    "scenario": "attack-arp-spoof",
+    "quiz": [
+      { "q": "Что шлёт атакер при ARP spoofing?", "a": ["Незапрошенные ARP reply со своим MAC за чужой IP", "DHCP Discover", "SYN-пакеты"], "correct": 0 },
+      { "q": "Признак атаки на жертве:", "a": ["IP сервера в ip neigh связан с MAC атакера", "Ping перестал работать", "Сменился IP-адрес"], "correct": 0 },
+      { "q": "Какой признак виден в capture на линке атакера?", "a": ["Повторяющиеся ARP reply без запросов (gratuitous)", "SYN-флаги", "DNS NXDOMAIN"], "correct": 0 },
+      { "q": "Простейшая защита от ARP spoofing на хосте:", "a": ["Статическая ARP-запись (ip neigh replace ... lladdr)", "Перезагрузка свитча", "Смена маски подсети"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l3-02",
+    "level": 3,
+    "title": "Атака: MAC Flooding",
+    "theoryFile": "level-3/02-mac-flood.md",
+    "quiz": [
+      { "q": "Цель атаки MAC flooding:", "a": ["Заставить свитч флудить трафик на все порты, чтобы прослушать чужой", "Получить IP по DHCP", "Заблокировать маршрутизатор"], "correct": 0 },
+      { "q": "Чем заполняется CAM-таблица при атаке?", "a": ["Кадрами с генерируемыми случайными source MAC", "ARP-запросами", "TCP SYN"], "correct": 0 },
+      { "q": "Какая мера на свитче противодействует MAC flooding?", "a": ["Port security: ограничение числа MAC на порту", "Syncookies", "DHCP snooping"], "correct": 0 },
+      { "q": "Как инструментом реализуется flood в нашей лабе?", "a": ["Скрипт scapy, генерирующий кадры с рандомным MAC", "hping3 --flood", "hydra"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l3-03",
+    "level": 3,
+    "title": "Атака: TCP SYN Flood",
+    "theoryFile": "level-3/03-syn-flood.md",
+    "scenario": "attack-syn-flood",
+    "quiz": [
+      { "q": "Что эксплуатирует SYN flood?", "a": ["Таблицу полуоткрытых TCP-соединений жертвы", "ARP-кэш", "Пул DHCP"], "correct": 0 },
+      { "q": "Какое состояние соединения массово видно на жертве?", "a": ["SYN_RECV", "ESTABLISHED", "TIME_WAIT"], "correct": 0 },
+      { "q": "Как запустить SYN flood через hping3?", "a": ["hping3 -S --flood -p 8080 10.0.0.10", "hping3 --icmp --flood 10.0.0.10", "nmap -sS 10.0.0.10"], "correct": 0 },
+      { "q": "Какая настройка ядра смягчает SYN flood на хосте?", "a": ["net.ipv4.tcp_syncookies=1", "net.ipv4.ip_forward=1", "net.ipv4.conf.all.arp_ignore=1"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l3-04",
+    "level": 3,
+    "title": "Атака: MITM и DNS Spoofing",
+    "theoryFile": "level-3/04-mitm-dns.md",
+    "quiz": [
+      { "q": "MITM обычно строится на:", "a": ["ARP spoofing в обе стороны + включённом IP forwarding", "SYN flood", "DHCP starvation"], "correct": 0 },
+      { "q": "Какой sysctl-параметр обязателен на атакере для MITM?", "a": ["net.ipv4.ip_forward=1", "tcp_syncookies=0", "ip_local_port_range"], "correct": 0 },
+      { "q": "Суть DNS spoofing:", "a": ["Поддельный DNS-ответ приходит жертве раньше настоящего", "Блокировка DNS-сервера", "Смена MAC DNS-сервера"], "correct": 0 },
+      { "q": "Чем опасен MITM для жертвы?", "a": ["Атакер видит и может изменять весь нешифрованный трафик", "Только пинг перестаёт работать", "Только тормозит сеть"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l4-01",
+    "level": 4,
+    "title": "Детект: tcpdump и чтение capture в Wireshark",
+    "theoryFile": "level-4/01-detect-traffic.md",
+    "quiz": [
+      { "q": "Какой признак ARP spoofing виден в capture?", "a": ["Множество ARP reply без соответствующих запросов", "ICMP TTL expired", "TCP RST флаги"], "correct": 0 },
+      { "q": "Признак SYN flood в capture:", "a": ["SYN от множества/одного источника без завершения handshake", "ARP storm", "DHCP NAK"], "correct": 0 },
+      { "q": "Какой фильтр Wireshark покажет только ARP?", "a": ["arp", "tcp.flags.syn==1", "icmp"], "correct": 0 },
+      { "q": "Чем .pcap с filter-dump полезен в лабах?", "a": ["Доказательная база: видно атаку до и после защиты", "Ускоряет сеть", "Заменяет логи хоста"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l4-02",
+    "level": 4,
+    "title": "Детект: логи, счётчики и аномалии на хосте",
+    "theoryFile": "level-4/02-detect-logs.md",
+    "quiz": [
+      { "q": "Какая команда покажет полуоткрытые соединения при SYN flood?", "a": ["netstat -an | grep SYN_RECV", "ip neigh show", "dmesg"], "correct": 0 },
+      { "q": "Аномалия в ip neigh при ARP spoofing:", "a": ["Один MAC соответствует нескольким IP / чужой MAC у знакомого IP", "Записей слишком мало", "Все записи FAILED"], "correct": 0 },
+      { "q": "Что делает diagnostic.run в net-sim?", "a": ["Шлёт команды в консоль VM и парсит вывод в пошаговый отчёт", "Сканирует порты хоста пользователя", "Меняет конфиги свитча"], "correct": 0 },
+      { "q": "Зачем детект после каждой атаки в лабе?", "a": ["Атака без умения её заметить не даёт защитных навыков", "Чтобы было красиво", "Это необязательно"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l5-01",
+    "level": 5,
+    "title": "Защита: ACL и фильтрация на маршрутизаторе",
+    "theoryFile": "level-5/01-acl.md",
+    "scenario": "defense-lab",
+    "quiz": [
+      { "q": "Где в defense-lab применяется блокирующее правило?", "a": ["На маршрутизаторе r1 в цепочке FORWARD", "На жертве в INPUT", "На атакере"], "correct": 0 },
+      { "q": "Какое правило блокирует SYN flood с 10.0.0.66 к 10.1.0.10:8080?", "a": ["iptables -A FORWARD -s 10.0.0.66 -d 10.1.0.10 -p tcp --dport 8080 -j DROP", "iptables -A INPUT -j ACCEPT", "ip route add blackhole 10.0.0.0/24"], "correct": 0 },
+      { "q": "Как проверить, что защита сработала?", "a": ["diagnostic.run(v1, defense-active) + capture без SYN от атакера", "ping атакера", "show arp на r1"], "correct": 0 },
+      { "q": "Чем ACL на маршрутизаторе отличается от защиты на хосте?", "a": ["Трафик отсекается до попадания в сеть жертвы — защищает весь сегмент", "Ничем, правила одинаковые", "ACL работает только с UDP"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l5-02",
+    "level": 5,
+    "title": "Защита уровня 2: static ARP, port security, DHCP snooping",
+    "theoryFile": "level-5/02-l2-defenses.md",
+    "quiz": [
+      { "q": "Чем static ARP-запись защищает от ARP spoofing?", "a": ["Запись не перезаписывается сетевыми ARP reply", "Запись шифруется", "ARP отключается полностью"], "correct": 0 },
+      { "q": "Недостаток static ARP:", "a": ["Не масштабируется — ручная настройка на каждом хосте", "Не работает в Linux", "Блокирует ping"], "correct": 0 },
+      { "q": "Что делает port security на свитче?", "a": ["Ограничивает число MAC на порту — блокирует MAC flooding", "Фильтрует IP", "Включает шифрование"], "correct": 0 },
+      { "q": "Против какой атаки помогает DHCP snooping?", "a": ["DHCP starvation и rogue DHCP-серверы", "SYN flood", "DNS spoofing"], "correct": 0 }
+    ]
+  },
+  {
+    "id": "l5-03",
+    "level": 5,
+    "title": "Финальный экзамен: атакуй, детект, защищайся",
+    "theoryFile": "level-5/03-final-exam.md",
+    "scenario": "defense-lab",
+    "quiz": [
+      { "q": "Порядок полного цикла по методике трека:", "a": ["Baseline → атака → детект → защита → повторная проверка", "Защита → атака → baseline", "Атака → baseline → отчёт"], "correct": 0 },
+      { "q": "Какой capture подтверждает, что SYN flood заблокирован на r1?", "a": ["На линке r1↔v1 нет SYN от атакера", "На линке атакера нет SYN", "В capture вообще нет TCP"], "correct": 0 },
+      { "q": "Какая комбинация мер закрывает ARP spoofing в сегменте?", "a": ["Static ARP на критичных хостах + port security на свитче", "Syncookies + DHCP snooping", "Только перезагрузка свитча"], "correct": 0 },
+      { "q": "Экзамен зачтён, если:", "a": ["Все diagnostic-шаги (attack-success, затем defense-active) пройдены и чек-лист закрыт", "Атака запущена один раз", "Сценарий открыт"], "correct": 0 }
+    ]
+  }
+]
