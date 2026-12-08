@@ -1,0 +1,29 @@
+{
+  "name": "defense-lab",
+  "description": "Уровень 5 (защита): блокировка SYN flood правилом iptables на маршрутизаторе FRR. Атака сперва проходит, затем применяется ACL и проверяется defense-active.",
+  "topology": {
+    "name": "defense-lab",
+    "nodes": [
+      { "id": "a1", "templateId": "alpine-attacker", "label": "Attacker", "x": 180, "y": 320, "state": "stopped", "uptimeSec": 0 },
+      { "id": "r1", "templateId": "frr-router", "label": "Router FRR (ACL)", "x": 400, "y": 120, "state": "stopped", "uptimeSec": 0 },
+      { "id": "v1", "templateId": "linux-host", "label": "Victim (nc :8080)", "x": 620, "y": 320, "state": "stopped", "uptimeSec": 0 }
+    ],
+    "links": [
+      { "id": "l1", "a": { "nodeId": "a1", "iface": 0 }, "b": { "nodeId": "r1", "iface": 0 }, "up": true, "captureActive": false },
+      { "id": "l2", "a": { "nodeId": "r1", "iface": 1 }, "b": { "nodeId": "v1", "iface": 0 }, "up": true, "captureActive": false }
+    ]
+  },
+  "startupConfigs": {
+    "a1": ["ip link set eth0 up", "ip addr add 10.0.0.66/24 dev eth0", "ip route add default via 10.0.0.1"],
+    "r1": ["vtysh", "configure terminal", "interface eth0", "ip address 10.0.0.1/24", "no shutdown", "exit", "interface eth1", "ip address 10.1.0.1/24", "no shutdown", "exit", "end", "write memory"],
+    "v1": ["ip link set eth0 up", "ip addr add 10.1.0.10/24 dev eth0", "ip route add default via 10.1.0.1", "nc -l -p 8080 >/dev/null 2>&1 &"]
+  },
+  "checklist": [
+    { "id": "c1", "text": "Baseline: a1 ping v1 через r1 — работает, сервис :8080 отвечает", "done": false },
+    { "id": "c2", "text": "Запустить syn-flood a1→v1: diagnostic.run(v1, attack-success) — атака проходит", "done": false },
+    { "id": "c3", "text": "Защита на r1: iptables -A FORWARD -s 10.0.0.66 -d 10.1.0.10 -p tcp --dport 8080 -j DROP", "done": false },
+    { "id": "c4", "text": "Повторить атаку: diagnostic.run(v1, defense-active) проходит", "done": false },
+    { "id": "c5", "text": "Capture на линке l2: SYN-пакеты от 10.0.0.66 отсутствуют (отфильтрованы на r1)", "done": false },
+    { "id": "c6", "text": "Вывод: чем фильтрация на маршрутизаторе отличается от защиты на хосте (syncookies) и когда что применять", "done": false }
+  ]
+}

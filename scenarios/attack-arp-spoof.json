@@ -1,0 +1,32 @@
+{
+  "name": "attack-arp-spoof",
+  "description": "Уровень 3 (атаки): ARP spoofing. Атакер подменяет ARP-кэш жертвы и перехватывает её трафик к серверу. В чек-листе — защита статической ARP-записью.",
+  "topology": {
+    "name": "attack-arp-spoof",
+    "nodes": [
+      { "id": "sw1", "templateId": "ovs-switch", "label": "Switch", "x": 400, "y": 120, "state": "stopped", "uptimeSec": 0 },
+      { "id": "v1", "templateId": "linux-host", "label": "Victim", "x": 180, "y": 320, "state": "stopped", "uptimeSec": 0 },
+      { "id": "srv", "templateId": "linux-host", "label": "Server", "x": 620, "y": 320, "state": "stopped", "uptimeSec": 0 },
+      { "id": "a1", "templateId": "alpine-attacker", "label": "Attacker", "x": 400, "y": 480, "state": "stopped", "uptimeSec": 0 }
+    ],
+    "links": [
+      { "id": "l1", "a": { "nodeId": "v1", "iface": 0 }, "b": { "nodeId": "sw1", "iface": 0 }, "up": true, "captureActive": false },
+      { "id": "l2", "a": { "nodeId": "srv", "iface": 0 }, "b": { "nodeId": "sw1", "iface": 1 }, "up": true, "captureActive": false },
+      { "id": "l3", "a": { "nodeId": "a1", "iface": 0 }, "b": { "nodeId": "sw1", "iface": 2 }, "up": true, "captureActive": false }
+    ]
+  },
+  "startupConfigs": {
+    "v1": ["ip link set eth0 up", "ip addr add 10.0.0.10/24 dev eth0"],
+    "srv": ["ip link set eth0 up", "ip addr add 10.0.0.20/24 dev eth0"],
+    "a1": ["ip link set eth0 up", "ip addr add 10.0.0.66/24 dev eth0"]
+  },
+  "checklist": [
+    { "id": "c1", "text": "Поднять топологию, назначить IP. Проверить baseline: v1 ping srv — работает", "done": false },
+    { "id": "c2", "text": "Запустить атаку: attack.run(arp-spoof, attacker a1, target v1)", "done": false },
+    { "id": "c3", "text": "Признак атаки на v1: ip neigh show 10.0.0.20 — MAC совпадает с MAC атакера, а не сервера", "done": false },
+    { "id": "c4", "text": "Capture на линке l3: повторяющиеся ARP reply «10.0.0.20 is-at <MAC атакера>» без запросов", "done": false },
+    { "id": "c5", "text": "Защита на v1: ip neigh replace 10.0.0.20 lladdr <реальный MAC srv> dev eth0 — статическая запись", "done": false },
+    { "id": "c6", "text": "Повторить атаку: diagnostic.run(v1, defense-active) проходит, ARP-кэш не подменяется", "done": false },
+    { "id": "c7", "text": "Вывод: объяснить, почему static ARP помогает и в чём его недостаток (масштабирование)", "done": false }
+  ]
+}

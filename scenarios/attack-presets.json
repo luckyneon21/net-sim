@@ -1,0 +1,58 @@
+[
+  {
+    "id": "arp-spoof",
+    "name": "ARP Spoofing / ARP Poisoning",
+    "description": "Подмена ARP-кэша жертвы: трафик к цели идёт через атакера. Инструменты: arpspoof / scapy. Лаба: attack-arp-spoof.",
+    "minAttackers": 1,
+    "estimatedSec": 60
+  },
+  {
+    "id": "mac-flood",
+    "name": "MAC Flooding",
+    "description": "Переполнение CAM-таблицы свитча фейковыми MAC — свитч начинает флудить трафик на все порты. Инструменты: scapy / macof.",
+    "minAttackers": 1,
+    "estimatedSec": 45
+  },
+  {
+    "id": "dhcp-starvation",
+    "name": "DHCP Starvation",
+    "description": "Исчерпание пула DHCP-адресов фейковыми Discover-запросами; новые хосты не получают адрес. Инструмент: scapy.",
+    "minAttackers": 1,
+    "estimatedSec": 60
+  },
+  {
+    "id": "syn-flood",
+    "name": "TCP SYN Flood",
+    "description": "Лавина SYN-пакетов без завершения handshake — таблица полуоткрытых соединений жертвы переполняется. Инструмент: hping3 -S --flood. Лаба: attack-syn-flood.",
+    "minAttackers": 1,
+    "estimatedSec": 30
+  },
+  {
+    "id": "dns-spoof",
+    "name": "DNS Spoofing",
+    "description": "Подмена DNS-ответов: жертва получает поддельный IP для домена. Инструменты: ettercap (dns_spoof) / scapy.",
+    "minAttackers": 1,
+    "estimatedSec": 90
+  },
+  {
+    "id": "mitm",
+    "name": "MITM (Man-in-the-Middle)",
+    "description": "Перехват и ретрансляция трафика между двумя хостами (обычно на базе ARP spoofing). Инструмент: ettercap.",
+    "minAttackers": 1,
+    "estimatedSec": 120
+  },
+  {
+    "id": "vlan-hopping",
+    "name": "VLAN Hopping",
+    "description": "Выход за пределы своего VLAN: double-tagging 802.1Q или switch spoofing по DTP. Требует топологии с trunk-портом.",
+    "minAttackers": 1,
+    "estimatedSec": 90
+  },
+  {
+    "id": "brute-force",
+    "name": "Brute Force (SSH)",
+    "description": "Перебор паролей SSH по словарю. Инструмент: hydra. Демонстрирует ценность fail2ban и входа по ключам.",
+    "minAttackers": 1,
+    "estimatedSec": 120
+  }
+]

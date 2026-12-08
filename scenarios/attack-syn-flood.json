@@ -1,0 +1,27 @@
+{
+  "name": "attack-syn-flood",
+  "description": "Уровень 3 (атаки): TCP SYN flood против сервиса жертвы. Атакер и жертва соединены напрямую. В чек-листе — наблюдение SYN_RECV и смягчение через syncookies.",
+  "topology": {
+    "name": "attack-syn-flood",
+    "nodes": [
+      { "id": "a1", "templateId": "alpine-attacker", "label": "Attacker", "x": 180, "y": 320, "state": "stopped", "uptimeSec": 0 },
+      { "id": "v1", "templateId": "linux-host", "label": "Victim (nc :8080)", "x": 620, "y": 320, "state": "stopped", "uptimeSec": 0 }
+    ],
+    "links": [
+      { "id": "l1", "a": { "nodeId": "a1", "iface": 0 }, "b": { "nodeId": "v1", "iface": 0 }, "up": true, "captureActive": false }
+    ]
+  },
+  "startupConfigs": {
+    "a1": ["ip link set eth0 up", "ip addr add 10.0.0.66/24 dev eth0"],
+    "v1": ["ip link set eth0 up", "ip addr add 10.0.0.10/24 dev eth0", "nc -l -p 8080 >/dev/null 2>&1 &"]
+  },
+  "checklist": [
+    { "id": "c1", "text": "Baseline: a1 ping v1 — работает; с a1: nc 10.0.0.10 8080 — сервис отвечает", "done": false },
+    { "id": "c2", "text": "Запустить атаку: attack.run(syn-flood, attacker a1, target v1)", "done": false },
+    { "id": "c3", "text": "На v1: netstat -an | grep SYN_RECV | wc -l — счётчик полуоткрытых соединений растёт", "done": false },
+    { "id": "c4", "text": "Capture на линке l1: масса SYN без завершённых handshake (нет ACK от жертвы на финальный шаг)", "done": false },
+    { "id": "c5", "text": "Смягчение на v1: sysctl -w net.ipv4.tcp_syncookies=1 — сервис стабилизируется", "done": false },
+    { "id": "c6", "text": "Остановить атаку, проверить: сервис снова отвечает (nc 10.0.0.10 8080 с a1)", "done": false },
+    { "id": "c7", "text": "Вывод: объяснить, как syncookies меняют поведение стека TCP и чем это отличается от блокировки", "done": false }
+  ]
+}

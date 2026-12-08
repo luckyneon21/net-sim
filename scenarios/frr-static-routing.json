@@ -1,0 +1,28 @@
+{
+  "name": "frr-static-routing",
+  "description": "Уровень 2: два хоста в разных подсетях через маршрутизатор FRRouting. Статическая маршрутизация, таблица маршрутов.",
+  "topology": {
+    "name": "frr-static-routing",
+    "nodes": [
+      { "id": "r1", "templateId": "frr-router", "label": "Router FRR", "x": 400, "y": 120, "state": "stopped", "uptimeSec": 0 },
+      { "id": "h1", "templateId": "linux-host", "label": "Host 1 (net A)", "x": 180, "y": 320, "state": "stopped", "uptimeSec": 0 },
+      { "id": "h2", "templateId": "linux-host", "label": "Host 2 (net B)", "x": 620, "y": 320, "state": "stopped", "uptimeSec": 0 }
+    ],
+    "links": [
+      { "id": "l1", "a": { "nodeId": "h1", "iface": 0 }, "b": { "nodeId": "r1", "iface": 0 }, "up": true, "captureActive": false },
+      { "id": "l2", "a": { "nodeId": "h2", "iface": 0 }, "b": { "nodeId": "r1", "iface": 1 }, "up": true, "captureActive": false }
+    ]
+  },
+  "startupConfigs": {
+    "h1": ["ip link set eth0 up", "ip addr add 10.1.0.10/24 dev eth0", "ip route add default via 10.1.0.1"],
+    "h2": ["ip link set eth0 up", "ip addr add 10.2.0.10/24 dev eth0", "ip route add default via 10.2.0.1"],
+    "r1": ["vtysh", "configure terminal", "interface eth0", "ip address 10.1.0.1/24", "no shutdown", "exit", "interface eth1", "ip address 10.2.0.1/24", "no shutdown", "exit", "end", "write memory"]
+  },
+  "checklist": [
+    { "id": "c1", "text": "Запустить все VM и ввести startup-команды (на r1 — через vtysh)", "done": false },
+    { "id": "c2", "text": "На h1: ping 10.2.0.10 — ответы идут через маршрутизатор", "done": false },
+    { "id": "c3", "text": "На h1: traceroute 10.2.0.10 — первый хоп 10.1.0.1", "done": false },
+    { "id": "c4", "text": "На r1 (vtysh): show ip route — обе connected-сети в таблице", "done": false },
+    { "id": "c5", "text": "Диагностика diagnostic.run(h1, connectivity, h2) проходит", "done": false }
+  ]
+}
