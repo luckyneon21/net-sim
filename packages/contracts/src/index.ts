@@ -83,6 +83,8 @@ export type OrchestratorRequest =
   | { type: "attack.run"; attackId: string; attackerNodeId: NodeId; targetNodeId: NodeId }
   | { type: "topology.save"; name: string }
   | { type: "topology.load"; name: string }
+  | { type: "topology.get" }            // текущий снапшот топологии (при старте UI)
+  | { type: "template.list" }           // список шаблонов для палитры
   | { type: "image.import"; filePath: string };
 
 export interface OrchestratorResponse<T = unknown> {
