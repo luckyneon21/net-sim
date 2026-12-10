@@ -8,6 +8,8 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   plugins: [react()],
+  // относительные пути ассетов — Electron грузит dist/index.html через file://
+  base: "./",
   // curriculum/ и scenarios/ лежат в корне репо — отдаём их в бандл как ассеты
   server: {
     fs: { allow: [resolve(HERE, "..", "..")] },
