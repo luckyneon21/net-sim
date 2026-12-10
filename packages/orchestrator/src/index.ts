@@ -1,0 +1,228 @@
+// packages/orchestrator/src/index.ts
+// net-sim Desktop — orchestrator: точка входа sidecar-процесса.
+// Поднимает IPC-сервер (TCP localhost:47110), реестр шаблонов и диспетчер
+// запросов от UI. Состояние — in-memory + JSON-файлы топологий в data/.
+
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type {
+  NodeInstance,
+  NodeId,
+  OrchestratorEvent,
+  OrchestratorRequest,
+  Topology,
+} from "@net-sim/contracts";
+import { TemplateRegistry } from "./templates";
+import { VmManager } from "./vm";
+import { LinkManager } from "./links";
+import { ConsoleBridge } from "./console";
+import { CaptureManager } from "./capture";
+import { AttackManager } from "./attacks";
+import { Diagnostics } from "./diagnostics";
+import { IpcServer } from "./ipc";
+import { PortAllocator } from "./ports";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, "..", "..", ".."); // корень репо
+const DATA_DIR = process.env.NETSIM_DATA_DIR ?? join(ROOT, "data");
+const TEMPLATES_DIR = process.env.NETSIM_TEMPLATES_DIR ?? join(ROOT, "templates");
+const IMAGES_DIR = process.env.NETSIM_IMAGES_DIR ?? join(ROOT, "images");
+const TOPOLOGIES_DIR = join(DATA_DIR, "topologies");
+const CAPTURES_DIR = join(DATA_DIR, "captures");
+const PRESETS_PATH = join(ROOT, "scenarios", "attack-presets.json");
+const IPC_PORT = Number(process.env.NETSIM_IPC_PORT ?? 47110);
+
+mkdirSync(TOPOLOGIES_DIR, { recursive: true });
+
+// ---------- состояние ----------
+
+const nodes = new Map<NodeId, NodeInstance>();
+const consoles = new Map<NodeId, ConsoleBridge>();
+let nodeSeq = 1;
+let topologyName = "untitled";
+
+const emit = (ev: OrchestratorEvent) => ipc.broadcast(ev);
+
+const templates = new TemplateRegistry(TEMPLATES_DIR);
+const vms = new VmManager(
+  IMAGES_DIR,
+  new PortAllocator(21000), // QMP
+  new PortAllocator(20000), // serial console
+  emit,
+);
+const links = new LinkManager(vms, new PortAllocator(22000), emit);
+const captures = new CaptureManager(CAPTURES_DIR, vms, links, emit);
+const attacks = new AttackManager(consoles, emit, PRESETS_PATH);
+const diagnostics = new Diagnostics(consoles, attacks, emit);
+const ipc = new IpcServer(IPC_PORT);
+
+function snapshotTopology(): Topology {
+  const nodeList: NodeInstance[] = [...nodes.values()].map((n) => {
+    const h = vms.has(n.id) ? vms.get(n.id) : null;
+    return { ...n, state: h?.state ?? n.state, uptimeSec: h ? vms.uptimeSec(h) : 0 };
+  });
+  return { name: topologyName, nodes: nodeList, links: links.list() };
+}
+
+// ---------- диспетчер запросов ----------
+
+async function handle(req: OrchestratorRequest): Promise<unknown> {
+  switch (req.type) {
+    case "vm.create": {
+      const t = templates.get(req.templateId);
+      const nodeId: NodeId = `node-${nodeSeq++}`;
+      vms.create(nodeId, t, req.label);
+      const inst: NodeInstance = {
+        id: nodeId,
+        templateId: req.templateId,
+        label: req.label,
+        x: req.x,
+        y: req.y,
+        state: "stopped",
+        uptimeSec: 0,
+      };
+      nodes.set(nodeId, inst);
+      return { nodeId };
+    }
+
+    case "vm.start": {
+      const plans = vms.nicPlansFor(req.nodeId);
+      await vms.start(req.nodeId, plans);
+      if (!consoles.has(req.nodeId)) {
+        const h = vms.get(req.nodeId);
+        const bridge = new ConsoleBridge(req.nodeId, h.consolePort, emit);
+        bridge.start();
+        consoles.set(req.nodeId, bridge);
+      }
+      return { ok: true };
+    }
+
+    case "vm.stop":
+      await vms.stop(req.nodeId);
+      return { ok: true };
+
+    case "vm.pause":
+      await vms.pause(req.nodeId);
+      return { ok: true };
+
+    case "vm.resume":
+      await vms.resume(req.nodeId);
+      return { ok: true };
+
+    case "vm.delete": {
+      consoles.get(req.nodeId)?.stop();
+      consoles.delete(req.nodeId);
+      await vms.delete(req.nodeId);
+      nodes.delete(req.nodeId);
+      return { ok: true };
+    }
+
+    case "link.add": {
+      const link = await links.add(req.a, req.b);
+      return { linkId: link.id };
+    }
+
+    case "link.remove":
+      await links.remove(req.linkId);
+      return { ok: true };
+
+    case "link.setUp":
+      await links.setUp(req.linkId, req.up);
+      return { ok: true };
+
+    case "capture.start":
+      return captures.start(req.linkId);
+
+    case "capture.stop":
+      return captures.stop(req.captureId);
+
+    case "console.input": {
+      const c = consoles.get(req.nodeId);
+      if (!c) throw new Error(`нет консоли узла ${req.nodeId}`);
+      c.write(req.data);
+      return { ok: true };
+    }
+
+    case "diagnostic.run":
+      return diagnostics.run(req.nodeId, req.check, req.targetNodeId);
+
+    case "attack.run":
+      return attacks.run(req.attackId, req.attackerNodeId, req.targetNodeId);
+
+    case "topology.get":
+      return snapshotTopology();
+
+    case "template.list":
+      return templates.list();
+
+    case "topology.save": {
+      const path = join(TOPOLOGIES_DIR, `${req.name}.json`);
+      writeFileSync(path, JSON.stringify(snapshotTopology(), null, 2));
+      return { path };
+    }
+
+    case "topology.load": {
+      const path = join(TOPOLOGIES_DIR, `${req.name}.json`);
+      if (!existsSync(path)) throw new Error(`топология не найдена: ${req.name}`);
+      const top = JSON.parse(readFileSync(path, "utf8")) as Topology;
+      // сброс текущего состояния (VM не трогаем — их удаляет UI через vm.delete)
+      nodes.clear();
+      topologyName = top.name;
+      for (const n of top.nodes) {
+        const t = templates.get(n.templateId);
+        vms.create(n.id, t, n.label);
+        nodes.set(n.id, { ...n, state: "stopped", uptimeSec: 0 });
+        const seq = /^node-(\d+)$/.exec(n.id)?.[1];
+        if (seq && Number(seq) >= nodeSeq) nodeSeq = Number(seq) + 1;
+      }
+      links.restore(top.links);
+      return snapshotTopology();
+    }
+
+    case "image.import": {
+      if (!existsSync(req.filePath)) throw new Error(`файл не найден: ${req.filePath}`);
+      const dest = join(IMAGES_DIR, basename(req.filePath));
+      mkdirSync(IMAGES_DIR, { recursive: true });
+      copyFileSync(req.filePath, dest);
+      return { path: dest };
+    }
+
+    default: {
+      // exhaustiveness: если contracts расширят, а тут забудут — упадём явно
+      const neverReq: never = req;
+      throw new Error(`неизвестный запрос: ${JSON.stringify(neverReq)}`);
+    }
+  }
+}
+
+// ---------- старт ----------
+
+async function main(): Promise<void> {
+  const n = templates.load();
+  ipc.onRequest(handle);
+  await ipc.start();
+  console.log(`[orchestrator] templates: ${n} (${TEMPLATES_DIR})`);
+  console.log(`[orchestrator] images:  ${IMAGES_DIR}`);
+  console.log(`[orchestrator] data:    ${DATA_DIR}`);
+  console.log(`[orchestrator] IPC:     tcp://127.0.0.1:${IPC_PORT}`);
+
+  const shutdown = async () => {
+    console.log("[orchestrator] shutdown: останавливаю VM...");
+    for (const h of vms.all()) {
+      try {
+        if (h.state === "running" || h.state === "paused") await vms.stop(h.nodeId);
+      } catch {
+        // best effort
+      }
+    }
+    process.exit(0);
+  };
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
+}
+
+main().catch((e) => {
+  console.error("[orchestrator] fatal:", e);
+  process.exit(1);
+});
