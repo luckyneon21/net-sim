@@ -14,3 +14,7 @@ images/
 # Electron build output
 out/
 release/
+
+# sandbox-local check configs (absolute /tmp paths, do not commit)
+tsconfig.check.json
+vite.check.config.mjs
