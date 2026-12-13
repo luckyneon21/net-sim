@@ -85,7 +85,9 @@ export type OrchestratorRequest =
   | { type: "topology.load"; name: string }
   | { type: "topology.get" }            // текущий снапшот топологии (при старте UI)
   | { type: "template.list" }           // список шаблонов для палитры
-  | { type: "image.import"; filePath: string };
+  | { type: "image.import"; filePath: string }
+  | { type: "curriculum.index" }        // учебный трек: индекс уроков
+  | { type: "curriculum.theory"; lessonId: string }; // markdown теории урока
 
 export interface OrchestratorResponse<T = unknown> {
   ok: boolean;
@@ -169,4 +171,16 @@ export interface CurriculumLesson {
   theoryFile: string;             // markdown в curriculum/
   scenario?: string;              // имя сценария для лабы
   quiz?: Array<{ q: string; a: string[]; correct: number }>;
+}
+
+export interface CurriculumLevel {
+  level: number;
+  title: string;
+}
+
+/** Индекс учебного трека (curriculum/index.json), отдаёт orchestrator. */
+export interface CurriculumIndex {
+  title: string;
+  levels: CurriculumLevel[];
+  lessons: CurriculumLesson[];
 }

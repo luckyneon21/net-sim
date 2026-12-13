@@ -1,51 +1,64 @@
 // packages/client-ui/src/components/TrackPanel.tsx
-// Учебный трек: curriculum/ (14 уроков, теория markdown, quiz) запекается
-// в бандл Vite через import.meta.glob — работает офлайн.
+// Учебный трек: curriculum отдаёт orchestrator по IPC (curriculum.index /
+// curriculum.theory). Контент живёт в curriculum/ отдельно от кода и
+// обновляется без пересборки приложения.
 
-import { useState } from "react";
-import type { CurriculumLesson } from "@net-sim/contracts";
-import curriculumIndex from "../../../../curriculum/index.json";
+import { useEffect, useState } from "react";
+import type { CurriculumIndex, CurriculumLesson } from "@net-sim/contracts";
 import { store, useUi } from "../store";
 import { call } from "../transport";
 
-interface CurriculumIndex {
-  title: string;
-  levels: Array<{ level: number; title: string }>;
-  lessons: CurriculumLesson[];
-}
-
-const curriculum = curriculumIndex as unknown as CurriculumIndex;
-
-// Ключи вида "../../../../curriculum/level-1/01-....md" → маппим по theoryFile
-const theoryFiles = import.meta.glob("../../../../curriculum/**/*.md", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
-
-function theoryOf(lesson: CurriculumLesson): string | null {
-  const suffix = `/curriculum/${lesson.theoryFile}`;
-  for (const [path, raw] of Object.entries(theoryFiles)) {
-    if (path.endsWith(suffix)) return raw;
-  }
-  return null;
-}
-
 export function TrackPanel() {
   const ui = useUi();
+  const [index, setIndex] = useState<CurriculumIndex | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [theory, setTheory] = useState<Record<string, string>>({});
+
+  // Индекс трека — один раз после подключения orchestrator
+  useEffect(() => {
+    if (!ui.connected || index) return;
+    call<CurriculumIndex>({ type: "curriculum.index" })
+      .then(setIndex)
+      .catch((e: unknown) => setLoadErr(e instanceof Error ? e.message : String(e)));
+  }, [ui.connected, index]);
+
+  const toggle = (l: CurriculumLesson): void => {
+    const next = openId === l.id ? null : l.id;
+    setOpenId(next);
+    if (next && theory[l.id] === undefined) {
+      call<string>({ type: "curriculum.theory", lessonId: l.id })
+        .then((md) => setTheory((t) => ({ ...t, [l.id]: md })))
+        .catch((e: unknown) =>
+          setTheory((t) => ({
+            ...t,
+            [l.id]: `не удалось загрузить теорию: ${e instanceof Error ? e.message : String(e)}`,
+          })),
+        );
+    }
+  };
+
+  if (!ui.connected) {
+    return <p className="track-off">Учебный трек доступен после подключения orchestrator.</p>;
+  }
+  if (loadErr) {
+    return <p className="track-off">Не удалось загрузить учебный трек: {loadErr}</p>;
+  }
+  if (!index) {
+    return <p className="track-off">Загрузка учебного трека…</p>;
+  }
 
   return (
     <>
-      <h3>{curriculum.title}</h3>
-      {curriculum.lessons.map((l) => (
+      <h3>{index.title}</h3>
+      {index.lessons.map((l) => (
         <div key={l.id} className="track-lesson">
           <span className="lvl">
-            уровень {l.level} · {curriculum.levels.find((x) => x.level === l.level)?.title ?? ""}
+            уровень {l.level} · {index.levels.find((x) => x.level === l.level)?.title ?? ""}
           </span>
           <h4>{l.title}</h4>
           <div className="btn-row">
-            <button onClick={() => setOpenId(openId === l.id ? null : l.id)}>
+            <button onClick={() => toggle(l)}>
               {openId === l.id ? "Скрыть теорию" : "Теория"}
             </button>
             {l.scenario ? (
@@ -66,7 +79,7 @@ export function TrackPanel() {
           </div>
           {openId === l.id ? (
             <>
-              <div className="track-theory">{renderMarkdownLite(theoryOf(l) ?? "теория не найдена в бандле")}</div>
+              <div className="track-theory">{renderTheory(theory, l.id)}</div>
               {l.quiz ? <Quiz lesson={l} /> : null}
             </>
           ) : null}
@@ -74,6 +87,12 @@ export function TrackPanel() {
       ))}
     </>
   );
+}
+
+// Достаёт теорию из кеша; пока грузится — плейсхолдер.
+function renderTheory(cache: Record<string, string>, id: string) {
+  const md = cache[id];
+  return md !== undefined ? renderMarkdownLite(md) : <p>Загрузка…</p>;
 }
 
 // Мини-рендер markdown: заголовки, списки, `code`, абзацы. Без внешних зависимостей.

@@ -20,6 +20,7 @@ import { ConsoleBridge } from "./console";
 import { CaptureManager } from "./capture";
 import { AttackManager } from "./attacks";
 import { Diagnostics } from "./diagnostics";
+import { CurriculumService } from "./curriculum";
 import { IpcServer } from "./ipc";
 import { PortAllocator } from "./ports";
 
@@ -31,6 +32,7 @@ const IMAGES_DIR = process.env.NETSIM_IMAGES_DIR ?? join(ROOT, "images");
 const TOPOLOGIES_DIR = join(DATA_DIR, "topologies");
 const CAPTURES_DIR = join(DATA_DIR, "captures");
 const PRESETS_PATH = join(ROOT, "scenarios", "attack-presets.json");
+const CURRICULUM_DIR = process.env.NETSIM_CURRICULUM_DIR ?? join(ROOT, "curriculum");
 const IPC_PORT = Number(process.env.NETSIM_IPC_PORT ?? 47110);
 
 mkdirSync(TOPOLOGIES_DIR, { recursive: true });
@@ -55,6 +57,7 @@ const links = new LinkManager(vms, new PortAllocator(22000), emit);
 const captures = new CaptureManager(CAPTURES_DIR, vms, links, emit);
 const attacks = new AttackManager(consoles, emit, PRESETS_PATH);
 const diagnostics = new Diagnostics(consoles, attacks, emit);
+const curriculum = new CurriculumService(CURRICULUM_DIR);
 const ipc = new IpcServer(IPC_PORT);
 
 function snapshotTopology(): Topology {
@@ -155,6 +158,12 @@ async function handle(req: OrchestratorRequest): Promise<unknown> {
 
     case "template.list":
       return templates.list();
+
+    case "curriculum.index":
+      return curriculum.getIndex();
+
+    case "curriculum.theory":
+      return curriculum.getTheory(req.lessonId);
 
     case "topology.save": {
       const path = join(TOPOLOGIES_DIR, `${req.name}.json`);
