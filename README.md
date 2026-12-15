@@ -38,13 +38,39 @@ docs/                 — концепция, промпты, архив
 ./scripts/build-images.sh all    # собрать все образы в images/
 ```
 
+## Запуск (разработка)
+
+```bash
+npm install
+npm run dev --workspace @net-sim/client-ui   # терминал 1: vite
+npm run dev --workspace @net-sim/app-electron # терминал 2: electron (NETSIM_UI_URL подхватится)
+```
+
+Проверки без QEMU: `npm run typecheck` (строгий tsc всех пакетов) и
+`npm run smoke` (orchestrator по IPC: шаблоны, учебный трек, топологии).
+
+## Сборка приложения в exe (portable, без electron-builder)
+
+```bash
+npm install
+npm run package           # -> release/net-sim-win32-x64 + net-sim-win32-x64-portable.zip
+npm run package:linux     # вариант для Linux
+```
+
+Скрипт `scripts/package.mjs`: собирает UI (vite), бандлит main и orchestrator
+(esbuild), скачивает официальный Electron dist целевой ОС и упаковывает всё
+в portable-каталог с `net-sim.exe` наверху. Распаковал zip → запустил exe,
+интернет не нужен.
+
+Что exe делает без доустановки: открывает редактор топологий, учебный трек,
+палитру из 8 шаблонов. Что нужно для запуска VM: QEMU в PATH
+(`qemu-system-x86_64`) и собранные образы (`%APPDATA%/net-sim/images`).
+Подробности — в `resources/app/README.txt` внутри пакета.
+
 ## Команда
 
-- **chief (Kimi №1)** — contracts, архитектура, интеграция
-- **sub-A (Kimi №2)** — client-ui, app-electron
-- **sub-B (ChatGPT)** — orchestrator
-
-Промпты для AI-помощников: [docs/prompts/](docs/prompts/)
+Разработку целиком ведёт **Kimi (chief)**: contracts, orchestrator, client-ui,
+app-electron, сборка. Ранние промпты для AI-помощников: [docs/prompts/](docs/prompts/)
 
 ## Платформы
 

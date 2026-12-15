@@ -31,11 +31,26 @@ const TEMPLATES_DIR = process.env.NETSIM_TEMPLATES_DIR ?? join(ROOT, "templates"
 const IMAGES_DIR = process.env.NETSIM_IMAGES_DIR ?? join(ROOT, "images");
 const TOPOLOGIES_DIR = join(DATA_DIR, "topologies");
 const CAPTURES_DIR = join(DATA_DIR, "captures");
-const PRESETS_PATH = join(ROOT, "scenarios", "attack-presets.json");
+const SCENARIOS_DIR = process.env.NETSIM_SCENARIOS_DIR ?? join(ROOT, "scenarios");
+const PRESETS_PATH = process.env.NETSIM_PRESETS_PATH ?? join(SCENARIOS_DIR, "attack-presets.json");
 const CURRICULUM_DIR = process.env.NETSIM_CURRICULUM_DIR ?? join(ROOT, "curriculum");
 const IPC_PORT = Number(process.env.NETSIM_IPC_PORT ?? 47110);
 
 mkdirSync(TOPOLOGIES_DIR, { recursive: true });
+
+// Имя топологии — только безопасные символы (уходит в путь файла).
+function safeName(name: string): string {
+  if (!/^[\w][\w.-]*$/.test(name)) throw new Error(`недопустимое имя топологии: ${name}`);
+  return name;
+}
+
+// Файл сценария (scenarios/*.json) имеет обёртку Scenario { topology, ... } —
+// достаём собственно топологию; файлы из data/topologies — уже Topology.
+function unwrapTopology(raw: unknown): Topology {
+  const obj = raw as { topology?: Topology; nodes?: unknown };
+  if (obj.topology && typeof obj.topology === "object") return obj.topology;
+  return raw as Topology;
+}
 
 // ---------- состояние ----------
 
@@ -166,16 +181,31 @@ async function handle(req: OrchestratorRequest): Promise<unknown> {
       return curriculum.getTheory(req.lessonId);
 
     case "topology.save": {
-      const path = join(TOPOLOGIES_DIR, `${req.name}.json`);
+      const name = safeName(req.name);
+      const path = join(TOPOLOGIES_DIR, `${name}.json`);
       writeFileSync(path, JSON.stringify(snapshotTopology(), null, 2));
       return { path };
     }
 
     case "topology.load": {
-      const path = join(TOPOLOGIES_DIR, `${req.name}.json`);
-      if (!existsSync(path)) throw new Error(`топология не найдена: ${req.name}`);
-      const top = JSON.parse(readFileSync(path, "utf8")) as Topology;
-      // сброс текущего состояния (VM не трогаем — их удаляет UI через vm.delete)
+      const name = safeName(req.name);
+      // сначала сохранённые пользователем, затем встроенные сценарии
+      let path = join(TOPOLOGIES_DIR, `${name}.json`);
+      if (!existsSync(path)) path = join(SCENARIOS_DIR, `${name}.json`);
+      if (!existsSync(path)) throw new Error(`топология не найдена: ${name}`);
+      const top = unwrapTopology(JSON.parse(readFileSync(path, "utf8")));
+      // выгружаем текущие VM и консоли — загрузка должна быть идемпотентной
+      // (повторная загрузка той же топологии не должна падать на занятых id)
+      for (const c of consoles.values()) c.stop();
+      consoles.clear();
+      for (const h of vms.all()) {
+        try {
+          if (h.state === "running" || h.state === "paused") await vms.stop(h.nodeId);
+        } catch { /* best effort */ }
+        try {
+          await vms.delete(h.nodeId);
+        } catch { /* best effort */ }
+      }
       nodes.clear();
       topologyName = top.name;
       for (const n of top.nodes) {
@@ -212,6 +242,7 @@ async function main(): Promise<void> {
   ipc.onRequest(handle);
   await ipc.start();
   console.log(`[orchestrator] templates: ${n} (${TEMPLATES_DIR})`);
+  console.log(`[orchestrator] scenarios: ${SCENARIOS_DIR}`);
   console.log(`[orchestrator] images:  ${IMAGES_DIR}`);
   console.log(`[orchestrator] data:    ${DATA_DIR}`);
   console.log(`[orchestrator] IPC:     tcp://127.0.0.1:${IPC_PORT}`);

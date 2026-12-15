@@ -7,6 +7,13 @@
   "scripts": {
     "build": "npm run build --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm test --workspaces --if-present"
+    "test": "npm test --workspaces --if-present",
+    "smoke": "node scripts/smoke-orchestrator.mjs",
+    "package": "node scripts/package.mjs",
+    "package:linux": "node scripts/package.mjs --target linux"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "esbuild": "^0.24.0"
   }
 }

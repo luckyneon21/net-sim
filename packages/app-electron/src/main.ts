@@ -1,35 +1,62 @@
 // packages/app-electron/src/main.ts
 // Electron main: окно + orchestrator child-процесс + IPC-мост.
 //
-// UI: env NETSIM_UI_URL (vite dev server) или собранный client-ui/dist.
-// Orchestrator: node-процесс packages/orchestrator/src/index.ts (через tsx).
+// Два режима:
+//  - dev (electron . в packages/app-electron): UI — vite dev server (NETSIM_UI_URL)
+//    или packages/client-ui/dist; orchestrator — TS-исходники через tsx.
+//  - packaged (net-sim.exe): UI — resources/app/ui, orchestrator —
+//    resources/app/orchestrator/orchestrator.mjs (бандл esbuild), контент
+//    (curriculum/templates/scenarios) — в resources/app, данные — в userData.
+//
 // Renderer получает window.netsim из preload.cjs.
 
 import { app, BrowserWindow, ipcMain } from "electron";
 import { spawn, type ChildProcess } from "node:child_process";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join, resolve } from "node:path";
 import type { OrchestratorRequest } from "@net-sim/contracts";
 import { OrchClient } from "./orchClient";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(HERE, "..", "..", ".."); // корень репо net-sim
-const ORCH_ENTRY = join(ROOT, "packages", "orchestrator", "src", "index.ts");
-const PRELOAD = join(HERE, "preload.cjs");
-const UI_DIST = join(ROOT, "packages", "client-ui", "dist", "index.html");
+const APP_PATH = app.getAppPath();
+const PACKAGED = app.isPackaged;
+// dev: packages/app-electron -> корень репо; packaged: пути внутри resources/app
+const ROOT = resolve(APP_PATH, "..", "..");
+
+const ORCH_ENTRY = PACKAGED
+  ? join(APP_PATH, "orchestrator", "orchestrator.mjs")
+  : join(ROOT, "packages", "orchestrator", "src", "index.ts");
+const PRELOAD = join(APP_PATH, PACKAGED ? "dist" : "src", "preload.cjs");
+const UI_DIST = PACKAGED
+  ? join(APP_PATH, "ui", "index.html")
+  : join(ROOT, "packages", "client-ui", "dist", "index.html");
 const IPC_PORT = Number(process.env.NETSIM_IPC_PORT ?? 47110);
 
 const orch = new OrchClient(IPC_PORT);
 let orchProc: ChildProcess | null = null;
 let win: BrowserWindow | null = null;
 
+function orchestratorEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
+  if (PACKAGED) {
+    // Контент — из resources/app (только чтение), данные — в userData (запись).
+    const userData = app.getPath("userData");
+    env.NETSIM_TEMPLATES_DIR = join(APP_PATH, "templates");
+    env.NETSIM_CURRICULUM_DIR = join(APP_PATH, "curriculum");
+    env.NETSIM_SCENARIOS_DIR = join(APP_PATH, "scenarios");
+    env.NETSIM_IMAGES_DIR = join(userData, "images");
+    env.NETSIM_DATA_DIR = join(userData, "data");
+  }
+  return env;
+}
+
 function spawnOrchestrator(): void {
   // process.execPath в Electron — это бинарник electron; ELECTRON_RUN_AS_NODE=1
-  // превращает его в обычный node, --import tsx позволяет грузить .ts вход.
-  orchProc = spawn(process.execPath, ["--import", "tsx", ORCH_ENTRY], {
-    cwd: ROOT,
+  // превращает его в обычный node. В dev добавляем --import tsx для TS-входа,
+  // в packaged orchestrator уже собран в .mjs бандл.
+  const args = PACKAGED ? [ORCH_ENTRY] : ["--import", "tsx", ORCH_ENTRY];
+  orchProc = spawn(process.execPath, args, {
+    cwd: PACKAGED ? app.getPath("userData") : ROOT,
     stdio: ["ignore", "inherit", "inherit"],
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    env: orchestratorEnv(),
   });
   orchProc.on("exit", (code) => {
     console.log(`[app] orchestrator exited: ${code}`);
