@@ -8,11 +8,17 @@
 //    resources/app/orchestrator/orchestrator.mjs (бандл esbuild), контент
 //    (curriculum/templates/scenarios) — в resources/app, данные — в userData.
 //
+// Ключевое правило запуска: ОКНО ОТКРЫВАЕТСЯ ВСЕГДА. Orchestrator подключается
+// в фоне; его отказ не должен оставлять пользователя без интерфейса и без
+// диагностики — все ошибки пишутся в userData/net-sim.log и (для фатальных)
+// показываются системным окном.
+//
 // Renderer получает window.netsim из preload.cjs.
 
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, dialog, ipcMain } from "electron";
 import { spawn, type ChildProcess } from "node:child_process";
-import { join, resolve } from "node:path";
+import { appendFileSync, createWriteStream, mkdirSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import type { OrchestratorRequest } from "@net-sim/contracts";
 import { OrchClient } from "./orchClient";
 
@@ -30,9 +36,25 @@ const UI_DIST = PACKAGED
   : join(ROOT, "packages", "client-ui", "dist", "index.html");
 const IPC_PORT = Number(process.env.NETSIM_IPC_PORT ?? 47110);
 
+const LOG_FILE = join(app.getPath("userData"), "net-sim.log");
+
 const orch = new OrchClient(IPC_PORT);
 let orchProc: ChildProcess | null = null;
 let win: BrowserWindow | null = null;
+
+function logLine(msg: string): void {
+  try {
+    mkdirSync(dirname(LOG_FILE), { recursive: true });
+    appendFileSync(LOG_FILE, `${new Date().toISOString()} ${msg}\n`);
+  } catch {
+    // лог не пишется — не падаем из-за этого
+  }
+  console.log(msg);
+}
+
+function errText(e: unknown): string {
+  return e instanceof Error ? (e.stack ?? e.message) : String(e);
+}
 
 function orchestratorEnv(): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, ELECTRON_RUN_AS_NODE: "1" };
@@ -53,15 +75,47 @@ function spawnOrchestrator(): void {
   // превращает его в обычный node. В dev добавляем --import tsx для TS-входа,
   // в packaged orchestrator уже собран в .mjs бандл.
   const args = PACKAGED ? [ORCH_ENTRY] : ["--import", "tsx", ORCH_ENTRY];
+  logLine(`[app] spawn orchestrator: ${args.join(" ")}`);
+  // В packaged вывод orchestrator пишем в лог-файл — у exe под Windows
+  // нет консоли, иначе диагностика теряется.
+  const orchLog = PACKAGED ? createWriteStream(LOG_FILE, { flags: "a" }) : null;
   orchProc = spawn(process.execPath, args, {
     cwd: PACKAGED ? app.getPath("userData") : ROOT,
-    stdio: ["ignore", "inherit", "inherit"],
+    stdio: PACKAGED ? ["ignore", "pipe", "pipe"] : ["ignore", "inherit", "inherit"],
     env: orchestratorEnv(),
   });
+  orchProc.stdout?.on("data", (d: Buffer) => orchLog?.write(d));
+  orchProc.stderr?.on("data", (d: Buffer) => orchLog?.write(d));
+  // Без обработчика "error" отказ spawn (ENOENT и т.п.) стал бы
+  // uncaughtException и молча уронил бы весь процесс.
+  orchProc.on("error", (e) => logLine(`[app] ОШИБКА spawn orchestrator: ${errText(e)}`));
   orchProc.on("exit", (code) => {
-    console.log(`[app] orchestrator exited: ${code}`);
+    logLine(`[app] orchestrator exited: ${code}`);
+    orchLog?.end();
     orchProc = null;
   });
+}
+
+async function connectOrchestrator(): Promise<void> {
+  // Если orchestrator уже запущен вручную (npm run start -w orchestrator) —
+  // не дублируем процесс, просто подключаемся.
+  try {
+    await orch.ready(1500);
+    logLine("[app] orchestrator уже запущен, подключился");
+    return;
+  } catch {
+    // не запущен — поднимаем свой
+  }
+  spawnOrchestrator();
+  try {
+    // 60с: первый запуск под Windows может быть медленным (проверка Defender)
+    await orch.ready(60000);
+    logLine("[app] orchestrator IPC подключён");
+  } catch (e) {
+    logLine(`[app] ОШИБКА: orchestrator не поднялся за 60с: ${errText(e)}`);
+    // Не падаем: окно уже открыто, UI показывает состояние "не подключён",
+    // диагностика — в net-sim.log.
+  }
 }
 
 async function createWindow(): Promise<void> {
@@ -95,20 +149,18 @@ async function createWindow(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  // Если orchestrator уже запущен вручную (npm run start -w orchestrator) —
-  // не дублируем процесс, просто подключаемся.
-  try {
-    await orch.ready(1500);
-    console.log("[app] orchestrator уже запущен, подключился");
-  } catch {
-    console.log("[app] запускаю orchestrator...");
-    spawnOrchestrator();
-    await orch.ready(20000);
-    console.log("[app] orchestrator IPC подключён");
-  }
+  process.on("uncaughtException", (e) => {
+    logLine(`[app] uncaughtException: ${errText(e)}`);
+    dialog.showErrorBox(
+      "net-sim — внутренняя ошибка",
+      `${e instanceof Error ? e.message : String(e)}\n\nЛог: ${LOG_FILE}`,
+    );
+  });
 
+  logLine(`[app] start: packaged=${PACKAGED} appPath=${APP_PATH} userData=${app.getPath("userData")}`);
   await app.whenReady();
-  await createWindow();
+  await createWindow(); // окно — первым делом, всегда
+  void connectOrchestrator(); // orchestrator — в фоне, его отказ не закрывает окно
 
   app.on("window-all-closed", () => {
     app.quit();
@@ -124,6 +176,10 @@ app.on("will-quit", () => {
 });
 
 main().catch((e) => {
-  console.error("[app] fatal:", e);
+  logLine(`[app] fatal: ${errText(e)}`);
+  dialog.showErrorBox(
+    "net-sim — ошибка запуска",
+    `${e instanceof Error ? e.message : String(e)}\n\nЛог: ${LOG_FILE}`,
+  );
   app.quit();
 });
