@@ -33,15 +33,22 @@ const TARGET = opt("target", "win32"); // ОС назначения (где бу
 const ARCH = opt("arch", "x64");
 const SKIP_DOWNLOAD = args.includes("--skip-download");
 
-const REL_DIR = join(REPO, "release", `net-sim-${TARGET}-${ARCH}`);
+// Каталог сборки можно переопределить (NETSIM_REL_DIR), если release/ занят
+// другим процессом (индексатор/AV держит файлы спроецированными в память).
+const REL_DIR = process.env.NETSIM_REL_DIR ?? join(REPO, "release", `net-sim-${TARGET}-${ARCH}`);
 const APP_DIR = TARGET === "darwin"
   ? join(REL_DIR, "net-sim.app", "Contents", "Resources", "app")
   : join(REL_DIR, "resources", "app");
 const ELECTRON_FALLBACK_VERSION = "33.4.11";
 
 const run = (cmd, cmdArgs, opts = {}) => {
-  console.log(`+ ${cmd} ${cmdArgs.join(" ")}`);
-  const r = spawnSync(cmd, cmdArgs, { stdio: "inherit", shell: false, ...opts });
+  // Node ≥20.12 запрещает spawn .cmd/.bat без shell (CVE-2024-27980) —
+  // на Windows включаем shell и экранируем аргументы с пробелами.
+  const useShell = osPlatform() === "win32";
+  const args = useShell ? cmdArgs.map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)) : cmdArgs;
+  console.log(`+ ${cmd} ${args.join(" ")}`);
+  const r = spawnSync(cmd, args, { stdio: "inherit", shell: useShell, ...opts });
+  if (r.error) throw new Error(`не удалось запустить ${cmd}: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`команда завершилась с кодом ${r.status}: ${cmd}`);
 };
 
@@ -114,8 +121,10 @@ function extractZip(zipPath, destDir) {
 
 function makeZip(srcDir, zipOut) {
   if (osPlatform() === "win32") {
-    run("powershell", ["-NoProfile", "-Command",
-      `Compress-Archive -LiteralPath '${srcDir}' -DestinationPath '${zipOut}' -Force`]);
+    // Собственный скрипт: Compress-Archive падает, если файл кем-то
+    // спроецирован в память (индексаторы, AV) — читаем с FileShare.ReadWrite.
+    run("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+      join(REPO, "scripts", "make-zip.ps1"), "-SrcDir", srcDir, "-ZipOut", zipOut]);
   } else {
     run("zip", ["-q", "-r", zipOut, "."], { cwd: srcDir });
   }
@@ -127,7 +136,8 @@ async function main() {
   mkdirSync(APP_DIR, { recursive: true });
 
   // 1) UI
-  run("npm", ["run", "build", "--workspace", "@net-sim/client-ui"], { cwd: REPO });
+  const npm = osPlatform() === "win32" ? "npm.cmd" : "npm";
+  run(npm, ["run", "build", "--workspace", "@net-sim/client-ui"], { cwd: REPO });
   cpSync(join(REPO, "packages", "client-ui", "dist"), join(APP_DIR, "ui"), { recursive: true });
 
   // 2) бандлы main + orchestrator
