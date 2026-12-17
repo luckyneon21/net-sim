@@ -20,7 +20,14 @@ export class OrchClient {
 
   /** Подключение с ретраями: orchestrator стартует как child-процесс. */
   ready(timeoutMs = 15000): Promise<void> {
-    if (!this.readyPromise) this.readyPromise = this.connectLoop(timeoutMs);
+    if (!this.readyPromise) {
+      // При неудаче сбрасываем кэш: следующий ready() должен начать
+      // подключение заново, а не вернуть старый отклонённый промис.
+      this.readyPromise = this.connectLoop(timeoutMs).catch((e) => {
+        this.readyPromise = null;
+        throw e;
+      });
+    }
     return this.readyPromise;
   }
 
@@ -47,7 +54,35 @@ export class OrchClient {
         s.on("data", (d) => this.onData(d.toString("utf8")));
         s.on("close", () => this.onClosed());
         s.on("error", () => this.onClosed());
-        resolve();
+        // Рукопожатие: порт 47110 может занять сторонний процесс — убеждаемся,
+        // что на той стороне отвечает именно orchestrator, иначе пробуем дальше.
+        const timer = setTimeout(() => {
+          cleanup();
+          s.destroy();
+          reject(new Error("нет ответа на ping — на порту не orchestrator"));
+        }, 1500);
+        timer.unref?.();
+        const id = this.seq++;
+        const cleanup = () => {
+          clearTimeout(timer);
+          this.pending.delete(id);
+        };
+        this.pending.set(id, {
+          resolve: (r) => {
+            cleanup();
+            const data = r.data as { pong?: boolean } | undefined;
+            if (r.ok && data?.pong) resolve();
+            else {
+              s.destroy();
+              reject(new Error("на порту отвечает не orchestrator"));
+            }
+          },
+          reject: (e) => {
+            cleanup();
+            reject(e);
+          },
+        });
+        s.write(JSON.stringify({ id, type: "ping" }) + "\n");
       });
       s.once("error", (e) => reject(e));
       s.connect(this.port, "127.0.0.1");

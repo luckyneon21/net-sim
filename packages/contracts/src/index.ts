@@ -67,6 +67,7 @@ export interface Topology {
 // ---------- IPC: renderer -> orchestrator ----------
 
 export type OrchestratorRequest =
+  | { type: "ping" }                  // рукопожатие: проверка, что на порту именно orchestrator
   | { type: "vm.create"; templateId: TemplateId; label: string; x: number; y: number }
   | { type: "vm.delete"; nodeId: NodeId }
   | { type: "vm.start"; nodeId: NodeId }

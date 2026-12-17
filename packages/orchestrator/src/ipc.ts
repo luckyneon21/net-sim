@@ -19,8 +19,20 @@ export class IpcServer {
   }
 
   start(): Promise<void> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const srv = createServer((sock) => this.onConnection(sock));
+      // Без обработчика "error" занятый порт ронял процесс сырым стеком
+      // (unhandled 'error' event). Даём понятное сообщение и код выхода 1.
+      srv.once("error", (e: NodeJS.ErrnoException) => {
+        if (e.code === "EADDRINUSE") {
+          reject(new Error(
+            `порт ${this.port} уже занят другим приложением — ` +
+            `закрой его или задай другой порт (NETSIM_IPC_PORT)`,
+          ));
+        } else {
+          reject(e);
+        }
+      });
       srv.listen(this.port, "127.0.0.1", () => resolve());
     });
   }

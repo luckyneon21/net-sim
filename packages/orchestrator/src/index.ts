@@ -87,6 +87,10 @@ function snapshotTopology(): Topology {
 
 async function handle(req: OrchestratorRequest): Promise<unknown> {
   switch (req.type) {
+    case "ping":
+      // Рукопожатие: OrchClient проверяет, что на порту именно orchestrator,
+      // а не сторонний процесс, случайно занявший 47110.
+      return { pong: true, app: "net-sim-orchestrator", ts: Date.now() };
     case "vm.create": {
       const t = templates.get(req.templateId);
       const nodeId: NodeId = `node-${nodeSeq++}`;
