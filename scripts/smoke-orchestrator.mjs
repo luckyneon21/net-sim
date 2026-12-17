@@ -87,7 +87,9 @@ const check = (name, cond, extra = "") => {
 };
 
 const templates = await req({ type: "template.list" });
-check("template.list", templates.ok && templates.data.length === 8, `${templates.data?.length} шаблонов`);
+check("template.list", templates.ok && templates.data.length === 9, `${templates.data?.length} шаблонов`);
+const swTpl = templates.data.find((t) => t.id === "builtin-switch");
+check("template.list: есть builtin-switch", swTpl && swTpl.builtin === "l2-switch");
 
 const idx = await req({ type: "curriculum.index" });
 check("curriculum.index", idx.ok && idx.data.lessons.length >= 10 && idx.data.levels.length === 5,
@@ -121,6 +123,31 @@ check("topology.get", get.ok && get.data.nodes.length === 3 && typeof get.data.n
 
 const missing = await req({ type: "topology.load", name: "no-such-topology" });
 check("topology.load несуществующей", !missing.ok && /не найдена/.test(missing.error));
+
+// --- builtin-switch: создание, линки, save/load (restore привязывает планы) ---
+const mk = await req({ type: "vm.create", templateId: "builtin-switch", label: "SW", x: 100, y: 100 });
+check("vm.create builtin-switch", mk.ok, mk.ok ? mk.data.nodeId : mk.error);
+const swId = mk.data?.nodeId;
+const afterCreate = await req({ type: "topology.get" });
+const swNode = afterCreate.data?.nodes?.find((n) => n.id === swId);
+check("builtin-switch сразу running", swNode?.state === "running", `state=${swNode?.state}`);
+
+const mk2 = await req({ type: "vm.create", templateId: "linux-host", label: "H", x: 300, y: 100 });
+const lk = await req({ type: "link.add", a: { nodeId: mk2.data.nodeId, iface: 0 }, b: { nodeId: swId, iface: 0 } });
+check("link.add host<->builtin-switch", lk.ok, lk.ok ? lk.data.linkId : lk.error);
+
+const st = await req({ type: "vm.start", nodeId: swId });
+check("vm.start builtin-switch — no-op ok", st.ok);
+const si = await req({ type: "console.input", nodeId: swId, data: "x\n" });
+check("console.input builtin-switch — понятная ошибка", !si.ok && /нет консоли/.test(si.error ?? ""), si.error);
+
+const save2 = await req({ type: "topology.save", name: "smoke-builtin" });
+const reload2 = await req({ type: "topology.load", name: "smoke-builtin" });
+// топология = basic-lan (3 узла, 2 линка) + builtin-switch + host + 1 линк
+check("topology.load с builtin-switch (restore)", reload2.ok &&
+  reload2.data.nodes.some((n) => n.templateId === "builtin-switch" && n.state === "running") &&
+  reload2.data.links.length === 3,
+  `${reload2.data?.nodes?.length} узла, ${reload2.data?.links?.length} линка`);
 
 console.log(`\nSMOKE OK: ${checks.length}/${checks.length} проверок (${ENTRY})`);
 sock.destroy();

@@ -15,6 +15,7 @@ import type {
 } from "@net-sim/contracts";
 import { TemplateRegistry } from "./templates";
 import { VmManager } from "./vm";
+import { BuiltinSwitchManager } from "./builtinSwitch";
 import { LinkManager } from "./links";
 import { ConsoleBridge } from "./console";
 import { CaptureManager } from "./capture";
@@ -68,7 +69,8 @@ const vms = new VmManager(
   new PortAllocator(20000), // serial console
   emit,
 );
-const links = new LinkManager(vms, new PortAllocator(22000), emit);
+const builtinSwitches = new BuiltinSwitchManager(emit);
+const links = new LinkManager(vms, new PortAllocator(22000), emit, builtinSwitches);
 const captures = new CaptureManager(CAPTURES_DIR, vms, links, emit);
 const attacks = new AttackManager(consoles, emit, PRESETS_PATH);
 const diagnostics = new Diagnostics(consoles, attacks, emit);
@@ -78,7 +80,8 @@ const ipc = new IpcServer(IPC_PORT);
 function snapshotTopology(): Topology {
   const nodeList: NodeInstance[] = [...nodes.values()].map((n) => {
     const h = vms.has(n.id) ? vms.get(n.id) : null;
-    return { ...n, state: h?.state ?? n.state, uptimeSec: h ? vms.uptimeSec(h) : 0 };
+    const uptimeSec = h ? vms.uptimeSec(h) : builtinSwitches.uptimeSec(n.id);
+    return { ...n, state: h?.state ?? n.state, uptimeSec };
   });
   return { name: topologyName, nodes: nodeList, links: links.list() };
 }
@@ -94,6 +97,20 @@ async function handle(req: OrchestratorRequest): Promise<unknown> {
     case "vm.create": {
       const t = templates.get(req.templateId);
       const nodeId: NodeId = `node-${nodeSeq++}`;
+      if (t.builtin === "l2-switch") {
+        // Встроенный свитч: без образа и QEMU, запущен сразу и всегда.
+        builtinSwitches.create(nodeId, req.label);
+        nodes.set(nodeId, {
+          id: nodeId,
+          templateId: req.templateId,
+          label: req.label,
+          x: req.x,
+          y: req.y,
+          state: "running",
+          uptimeSec: 0,
+        });
+        return { nodeId };
+      }
       vms.create(nodeId, t, req.label);
       const inst: NodeInstance = {
         id: nodeId,
@@ -109,6 +126,8 @@ async function handle(req: OrchestratorRequest): Promise<unknown> {
     }
 
     case "vm.start": {
+      // Встроенный свитч не требует запуска — он активен всегда.
+      if (builtinSwitches.has(req.nodeId)) return { ok: true, alreadyRunning: true };
       const plans = vms.nicPlansFor(req.nodeId);
       await vms.start(req.nodeId, plans);
       if (!consoles.has(req.nodeId)) {
@@ -121,21 +140,29 @@ async function handle(req: OrchestratorRequest): Promise<unknown> {
     }
 
     case "vm.stop":
+      // Остановить встроенный свитч нельзя (это не VM) — no-op, как у GNS3.
+      if (builtinSwitches.has(req.nodeId)) return { ok: true, builtin: true };
       await vms.stop(req.nodeId);
       return { ok: true };
 
     case "vm.pause":
+      if (builtinSwitches.has(req.nodeId)) return { ok: true, builtin: true };
       await vms.pause(req.nodeId);
       return { ok: true };
 
     case "vm.resume":
+      if (builtinSwitches.has(req.nodeId)) return { ok: true, builtin: true };
       await vms.resume(req.nodeId);
       return { ok: true };
 
     case "vm.delete": {
       consoles.get(req.nodeId)?.stop();
       consoles.delete(req.nodeId);
-      await vms.delete(req.nodeId);
+      if (builtinSwitches.has(req.nodeId)) {
+        builtinSwitches.destroy(req.nodeId);
+      } else {
+        await vms.delete(req.nodeId);
+      }
       nodes.delete(req.nodeId);
       return { ok: true };
     }
@@ -161,7 +188,13 @@ async function handle(req: OrchestratorRequest): Promise<unknown> {
 
     case "console.input": {
       const c = consoles.get(req.nodeId);
-      if (!c) throw new Error(`нет консоли узла ${req.nodeId}`);
+      if (!c) {
+        throw new Error(
+          builtinSwitches.has(req.nodeId)
+            ? "у встроенного свитча нет консоли — это не VM, настраивать нечего"
+            : `нет консоли узла ${req.nodeId}`,
+        );
+      }
       c.write(req.data);
       return { ok: true };
     }
@@ -211,11 +244,17 @@ async function handle(req: OrchestratorRequest): Promise<unknown> {
         } catch { /* best effort */ }
       }
       nodes.clear();
+      builtinSwitches.destroyAll();
       topologyName = top.name;
       for (const n of top.nodes) {
         const t = templates.get(n.templateId);
-        vms.create(n.id, t, n.label);
-        nodes.set(n.id, { ...n, state: "stopped", uptimeSec: 0 });
+        if (t.builtin === "l2-switch") {
+          builtinSwitches.create(n.id, n.label);
+          nodes.set(n.id, { ...n, state: "running", uptimeSec: 0 });
+        } else {
+          vms.create(n.id, t, n.label);
+          nodes.set(n.id, { ...n, state: "stopped", uptimeSec: 0 });
+        }
         const seq = /^node-(\d+)$/.exec(n.id)?.[1];
         if (seq && Number(seq) >= nodeSeq) nodeSeq = Number(seq) + 1;
       }

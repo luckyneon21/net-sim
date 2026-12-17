@@ -1,0 +1,14 @@
+{
+  "id": "builtin-switch",
+  "name": "Ethernet Switch (builtin)",
+  "type": "switch",
+  "image": "",
+  "source": "bundled",
+  "license": "встроенный узел orchestrator, образ не требуется",
+  "ramMb": 0,
+  "cpus": 0,
+  "maxInterfaces": 24,
+  "console": { "kind": "serial", "port": "auto" },
+  "builtin": "l2-switch",
+  "notes": "L2 learning switch внутри orchestrator: не требует QEMU и образа, запущен всегда. Аналог встроенного ethernet switch в GNS3 — для простых топологий хостов достаточно его, OVS-нода нужна только для VLAN/STP и других продвинутых сценариев."
+}

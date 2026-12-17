@@ -29,6 +29,8 @@ export interface NodeTemplate {
   cpus: number;
   maxInterfaces: number;
   console: { kind: "serial"; port: number | "auto" };
+  /** Встроенный узел без образа VM (реализуется внутри orchestrator). */
+  builtin?: "l2-switch";
   defaultCreds?: { user: string; pass: string };
   notes?: string;
 }
